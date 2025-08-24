@@ -1,0 +1,63 @@
+using { /Fortnite.com/Devices }
+using { /Fortnite.com/Characters }
+using { /Verse.org/Simulation }
+using { /UnrealEngine.com/Temporary/SpatialMath }
+using { /Verse.org/Random }
+
+movement_death_gameNew := class(creative_device):
+    
+    @editable
+    MutatorZone : mutator_zone_device = mutator_zone_device{}
+    @editable
+    AudioPlayer : audio_player_device = audio_player_device{}
+
+    <#AudioDuration : float = 5.0       # オーディオ（安全タイム）の長さ
+    MinDangerSeconds : float = 3.0
+    MaxDangerSeconds : float = 8.0
+
+    var IsDangerTime : logic = false
+
+    var DangerFlagVersion : int = 0
+
+    OnBegin<override>()<suspends>:void =
+        for (Player : GetPlayspace().GetPlayers()):
+            if (Character := Player.GetFortCharacter[]):
+                spawn{CheckPlayerMovement(Character)}
+        GetPlayspace().PlayerAddedEvent().Subscribe(OnPlayerAdded)
+        spawn{GameLoop()}
+
+    GameLoop()<suspends>:void =
+        loop:
+            # ----------- 安全タイム -----------         
+            set IsDangerTime = false
+            set DangerFlagVersion += 1  # バージョンアップで各監視ループに「状態転換」を通知
+            AudioPlayer.Play()
+            Sleep(AudioDuration)
+
+            # ----------- 危険タイム -----------
+            set IsDangerTime = true
+            set DangerFlagVersion += 1
+            DangerTime := GetRandomFloat(MinDangerSeconds, MaxDangerSeconds)
+            Sleep(DangerTime)
+
+    OnPlayerAdded(NewPlayer:player):void =
+        if (Character := NewPlayer.GetFortCharacter[]):
+            spawn{CheckPlayerMovement(Character)}
+
+    CheckPlayerMovement(Character : fort_character)<suspends>:void =
+        var LastPosition : vector3 = Character.GetTransform().Translation
+        var LastDangerFlagVersion : int = DangerFlagVersion
+
+        loop:
+            Sleep(0.1)
+            if (MutatorZone.IsInVolume[Character.GetAgent[]]):
+                # DangerFlagVersionが変化 ⇒ Danger/Safe状態が切り替わったタイミング
+                if (LastDangerFlagVersion <> DangerFlagVersion):
+                    set LastDangerFlagVersion = DangerFlagVersion
+                    set LastPosition = Character.GetTransform().Translation
+
+                if (IsDangerTime = true):
+                    CurrentPosition := Character.GetTransform().Translation
+                    if (Distance(CurrentPosition, LastPosition) > 0.0):
+                            Character.Damage(1000.0)
+                    set LastPosition = CurrentPosition#>
